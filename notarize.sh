@@ -6,8 +6,15 @@ APP_PATH="${SCRIPT_DIR}/Pawsture.app"
 OUT_ZIP="${1:-${SCRIPT_DIR}/Pawsture-Mac.zip}"
 PROFILE="pawsture-notary"
 
-# Find Developer ID Application identity automatically
-IDENTITY=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+# Unlock dedicated signing keychain if present (e.g. devid-signing.keychain-db)
+SIGN_KC=""
+if [[ -f "${HOME}/Library/Keychains/devid-signing.keychain-db" && -f "${HOME}/.secrets/devid/signing-keychain.pw" ]]; then
+  SIGN_KC="${HOME}/Library/Keychains/devid-signing.keychain-db"
+  security unlock-keychain -p "$(cat "${HOME}/.secrets/devid/signing-keychain.pw")" "${SIGN_KC}"
+  IDENTITY=$(security find-identity -v -p codesigning "${SIGN_KC}" | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+else
+  IDENTITY=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+fi
 if [[ -z "${IDENTITY}" ]]; then
   echo "ERROR: No 'Developer ID Application' certificate found in Keychain."
   exit 1
@@ -23,7 +30,11 @@ rm -f /tmp/Pawsture-arm64 /tmp/Pawsture-x86_64
 cp "${SCRIPT_DIR}/ui.html" "${APP_PATH}/Contents/Resources/ui.html"
 
 # 2. Sign with Hardened Runtime + secure timestamp
-codesign --force --deep --options runtime --timestamp --sign "${IDENTITY}" "${APP_PATH}"
+if [[ -n "${SIGN_KC}" ]]; then
+  codesign --force --deep --options runtime --timestamp --keychain "${SIGN_KC}" --sign "${IDENTITY}" "${APP_PATH}"
+else
+  codesign --force --deep --options runtime --timestamp --sign "${IDENTITY}" "${APP_PATH}"
+fi
 codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
 
 # 3. Zip for notarization submission
