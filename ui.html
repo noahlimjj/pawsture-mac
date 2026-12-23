@@ -905,7 +905,7 @@
 
     .face-neutral,.face-happy,.face-angry,.face-sad,.face-sleep,.laptop-prop,.treat-prop,.eat-fish-prop,.pomo-prop,.dance-notes,.happy-heart,.wake-sparkles,.tap-tick-l,.tap-tick-r,.screen-glow,.sleep-z,.bg-night,.bg-rain,.bg-sunset,
     .hat-sprout,.hat-glasses,.hat-bow,.hat-headphones,.hat-crown,
-    .scene-chin-tuck,.scene-wall-angels,.scene-shoulder-rolls,.scene-chest-opener,.scene-cat-cow,.scene-neck-tilt,
+    .scene-sleep,.scene-chin-tuck,.scene-wall-angels,.scene-shoulder-rolls,.scene-chest-opener,.scene-cat-cow,.scene-neck-tilt,
     .scene-spinal-twist,.scene-wrist-stretch,.scene-side-reach,.scene-thoracic-ext,.scene-dead-hang,.scene-scap-retract { display: none; }
 
     /* Cat Coat Color Palettes (CSS variables apply to ALL 12 exercises + main cat!) */
@@ -1038,15 +1038,59 @@
     .cat-stage[data-mood="angry"] .face-angry { display: block; }
     .cat-stage[data-mood="sad"] .face-sad { display: block; }
 
-    /* Sleepy state when stopped (idle) */
-    .cat-stage[data-mode="idle"] .face-neutral,
-    .cat-stage[data-mode="idle"] .face-happy,
-    .cat-stage[data-mode="idle"] .face-angry,
-    .cat-stage[data-mode="idle"] .face-sad { display: none; }
-    .cat-stage[data-mode="idle"] .face-sleep,
-    .cat-stage[data-mode="idle"] .sleep-z { display: block; }
-    .cat-stage[data-mode="idle"] .cat-tail { animation: none; }
-    .sleep-z { animation: zFloat 2.4s ease-in-out infinite; }
+    /* Curled-up realistic sleeping cat when stopped (idle) */
+    .cat-stage[data-mode="idle"] .cat-main,
+    .cat-stage[data-mode="idle"] .cat-shadow,
+    .cat-stage[data-mode="idle"] .sleep-z,
+    .cat-stage[data-mode="idle"] .laptop-prop { display: none; }
+    .cat-stage[data-mode="idle"] .scene-sleep { display: block; }
+    .sl-body { transform-origin: 76px 96px; animation: sleepBreathe 4.2s ease-in-out infinite; }
+    .sl-head { transform-origin: 54px 86px; animation: sleepHeadBob 4.2s ease-in-out infinite; }
+    .sl-ear-r { transform-origin: 62px 66px; animation: sleepEarTwitch 7.6s ease-in-out infinite; }
+    .sl-tail-tip { transform-origin: 96px 88px; animation: sleepTailDream 6.4s ease-in-out infinite; }
+    .sl-bubble { transform-origin: 36px 81px; animation: sleepBubble 4.2s ease-in-out infinite; }
+    .sl-z1 { transform-origin: 84px 56px; animation: sleepZDrift 3.6s ease-in-out infinite; }
+    .sl-z2 { transform-origin: 96px 46px; animation: sleepZDrift 3.6s ease-in-out 1.2s infinite; }
+    .sl-z3 { transform-origin: 108px 36px; animation: sleepZDrift 3.6s ease-in-out 2.4s infinite; }
+    .cat-stage.petted[data-mode="idle"] .sl-body { animation: sleepPurrPet 0.55s ease-in-out 2; }
+    .cat-stage.petted[data-mode="idle"] .sl-tail-tip { animation: tailFast 0.4s ease-in-out infinite; }
+    @keyframes sleepBreathe {
+      0%, 100% { transform: scaleY(1) scaleX(1) translateY(0px); }
+      45%      { transform: scaleY(1.06) scaleX(1.018) translateY(-1.1px); }
+      55%      { transform: scaleY(1.06) scaleX(1.018) translateY(-1.1px); }
+    }
+    @keyframes sleepHeadBob {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      48%      { transform: translateY(-0.9px) rotate(-1.2deg); }
+      54%      { transform: translateY(-0.9px) rotate(-1.2deg); }
+    }
+    @keyframes sleepEarTwitch {
+      0%, 84%, 100% { transform: rotate(0deg); }
+      87%           { transform: rotate(11deg); }
+      90%           { transform: rotate(-2deg); }
+      93%           { transform: rotate(8deg); }
+      96%           { transform: rotate(0deg); }
+    }
+    @keyframes sleepTailDream {
+      0%, 100% { transform: rotate(0deg); }
+      40%      { transform: rotate(5deg); }
+      55%      { transform: rotate(2deg); }
+      75%      { transform: rotate(-4deg); }
+    }
+    @keyframes sleepBubble {
+      0%, 100% { transform: scale(0.72); opacity: 0.55; }
+      45%, 55% { transform: scale(1.18); opacity: 0.92; }
+    }
+    @keyframes sleepZDrift {
+      0%   { transform: translate(0px, 6px) scale(0.75); opacity: 0; }
+      25%  { opacity: 0.85; }
+      75%  { opacity: 0.65; }
+      100% { transform: translate(9px, -14px) scale(1.12); opacity: 0; }
+    }
+    @keyframes sleepPurrPet {
+      0%, 100% { transform: scaleY(1) scaleX(1); }
+      50%      { transform: scaleY(0.92) scaleX(1.06); }
+    }
 
     /* Cute wake-up intro (waking) & farewell wave (goodbye) */
     .cat-stage[data-mode="waking"] .face-neutral,
@@ -1102,8 +1146,7 @@
     .cat-torso { animation: breathe 3.4s ease-in-out infinite; }
     .cat-tail { animation: tail 3.2s ease-in-out infinite; }
 
-    /* Laptop in idle, paused & working (hidden during waking, goodbye, celebrate) */
-    .cat-stage[data-mode="idle"] .laptop-prop,
+    /* Laptop in paused & working (hidden during idle sleep, waking, goodbye, celebrate) */
     .cat-stage[data-mode="paused"] .laptop-prop,
     .cat-stage[data-mode="working"] .laptop-prop { display: block; }
     .cat-stage[data-mode="idle"] .cat-arm-left,
@@ -2136,6 +2179,74 @@
           <path d="M28 28 L30 22 L32 28 L38 30 L32 32 L30 38 L28 32 L22 30 Z" fill="#dfb09f"/>
           <path d="M112 24 L113.4 20 L114.8 24 L118.8 25.4 L114.8 26.8 L113.4 30.8 L112 26.8 L108 25.4 Z" fill="#e59c9c"/>
           <circle cx="118" cy="40" r="2" fill="#cfa7a7"/>
+        </g>
+
+        <!-- ===== COZY CURLED-UP SLEEPING CAT (IDLE MODE) ===== -->
+        <g class="scene-sleep">
+          <!-- Soft warm cushion / nap bed -->
+          <ellipse cx="72" cy="103" rx="43" ry="5.5" fill="#dfd0c9" fill-opacity="0.7"/>
+          <ellipse cx="72" cy="97.5" rx="41" ry="10.5" fill="#f3e0d9" stroke="#d5b8ae" stroke-width="1.8"/>
+          <ellipse cx="72" cy="96.5" rx="34" ry="7.2" fill="#fbf1ec" stroke="#e4cdc5" stroke-width="1.1" stroke-dasharray="3 3"/>
+
+          <!-- Curled-up breathing body (croissant loaf) -->
+          <g class="sl-body">
+            <!-- Rounded sleeping back & haunch -->
+            <path d="M44 92 C43 76 56 64 76 64 C95 64 107 75 106 89 C105.5 96 96 99 78 99 L52 99 C45 99 44 96 44 92 Z" fill="var(--fur)" stroke="#231f20" stroke-width="2.7" stroke-linejoin="round"/>
+            <!-- Soft belly tuck -->
+            <ellipse cx="72" cy="94.5" rx="18" ry="4.6" fill="var(--muzzle)" fill-opacity="0.72"/>
+            <!-- Tabby back stripes curving naturally over spine -->
+            <path d="M68 65.5 C70 70 70.5 74 69 78 M78 65 C81 70 81.5 75 79.5 79.5 M88 67.5 C91 72 91.5 77 89 81.5 M96 73 C98 76.5 98 80 96 83" stroke="var(--stripe)" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+            <!-- Cozy curled tail wrapped around front with dreamy tip motion -->
+            <g class="sl-tail-tip">
+              <path d="M101 91 C106 96 96 101 81 100 C73 99.5 67 98 63 96" stroke="#231f20" stroke-width="7.2" stroke-linecap="round" fill="none"/>
+              <path d="M101 91 C106 96 96 101 81 100 C73 99.5 67 98 63 96" stroke="var(--fur-tail)" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+              <path d="M93 98.5 L94.5 95.5 M84 100.5 L85 97.2 M75 99.8 L76 96.8" stroke="var(--stripe)" stroke-width="1.8" stroke-linecap="round"/>
+            </g>
+          </g>
+
+          <!-- Tucked little front paws under cheek -->
+          <ellipse cx="44" cy="94" rx="6.2" ry="3.8" fill="var(--paw)" stroke="#231f20" stroke-width="2.2"/>
+          <ellipse cx="55.5" cy="95.2" rx="6.2" ry="3.8" fill="var(--paw)" stroke="#231f20" stroke-width="2.2"/>
+          <path d="M42.5 93.8 V95.6 M45.5 93.8 V95.6 M54 95 V96.8 M57 95 V96.8" stroke="#231f20" stroke-width="1.2" stroke-linecap="round" stroke-opacity="0.5"/>
+
+          <!-- Resting sleeping head tucked onto paws -->
+          <g class="sl-head">
+            <!-- Left ear (relaxed back) -->
+            <path d="M40 72 L35 58 L48 65 Z" fill="var(--fur)" stroke="#231f20" stroke-width="2.6" stroke-linejoin="round"/>
+            <path d="M40.5 69.5 L38 62.5 L45 66 Z" fill="var(--ear-in)"/>
+            <!-- Right ear (occasional lifelike sleep twitch!) -->
+            <g class="sl-ear-r">
+              <path d="M59 66 L67 55 L69 70 Z" fill="var(--fur)" stroke="#231f20" stroke-width="2.6" stroke-linejoin="round"/>
+              <path d="M61.5 66.5 L65.8 60 L66.8 68.5 Z" fill="var(--ear-in)"/>
+            </g>
+            <!-- Chubby resting head -->
+            <ellipse cx="52.5" cy="79" rx="17" ry="13.5" fill="var(--fur)" stroke="#231f20" stroke-width="2.7"/>
+            <!-- Soft muzzle & forehead tabby M -->
+            <ellipse cx="46.5" cy="84" rx="6.5" ry="4.4" fill="var(--muzzle)"/>
+            <path d="M47 67.5 L48.5 72 M52.5 66.5 L52.5 72.5 M57.5 67.5 L56 72" stroke="var(--stripe)" stroke-width="2" stroke-linecap="round"/>
+            <!-- Peaceful closed sleeping eyes (gentle downward arcs) -->
+            <path d="M41.5 78.5 Q44.2 81.2 47 78.8" stroke="#231f20" stroke-width="2.1" stroke-linecap="round" fill="none"/>
+            <path d="M52 79.2 Q54.8 81.8 57.5 79.2" stroke="#231f20" stroke-width="2.1" stroke-linecap="round" fill="none"/>
+            <!-- Rosy cozy blush -->
+            <ellipse cx="40.5" cy="82.5" rx="2.7" ry="1.4" fill="#e8a49c" fill-opacity="0.6"/>
+            <ellipse cx="58.5" cy="83.2" rx="2.7" ry="1.4" fill="#e8a49c" fill-opacity="0.6"/>
+            <!-- Little pink nose & peaceful smile -->
+            <ellipse cx="48.5" cy="82.4" rx="2.1" ry="1.5" fill="var(--nose)"/>
+            <path d="M46.5 85 Q48.5 86.6 50.5 85" stroke="#231f20" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+            <!-- Relaxed whiskers -->
+            <path d="M36.5 80.5 L30.5 79.5 M36.5 83.5 L31 84.5" stroke="#231f20" stroke-width="1.4" stroke-linecap="round"/>
+            <path d="M62.5 82 L68.5 81.5 M62 85 L68 86" stroke="#231f20" stroke-width="1.4" stroke-linecap="round"/>
+            <!-- Tiny soft breathing sleep bubble -->
+            <g class="sl-bubble">
+              <circle cx="35.5" cy="80.5" r="3.4" fill="#eef6fc" fill-opacity="0.82" stroke="#a9c6dc" stroke-width="1.2"/>
+              <circle cx="34.5" cy="79.5" r="0.9" fill="#ffffff"/>
+            </g>
+          </g>
+
+          <!-- Staggered drifting Zzz -->
+          <text class="sl-z1" x="82" y="57" fill="#b08787" font-size="10.5" font-weight="800" font-family="ui-rounded,system-ui">z</text>
+          <text class="sl-z2" x="93" y="47" fill="#c39c9c" font-size="9" font-weight="800" font-family="ui-rounded,system-ui">z</text>
+          <text class="sl-z3" x="104" y="38" fill="#d5b3b3" font-size="7.5" font-weight="800" font-family="ui-rounded,system-ui">z</text>
         </g>
 
         <!-- ===== EXERCISE 1: CHIN TUCKS (Side Profile: Smooth Horizontal Glide to Headrest) ===== -->
