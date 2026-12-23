@@ -599,11 +599,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
 
     private func imageFromPasteboard(_ pb: NSPasteboard) -> NSImage? {
-        // 1. Direct image data (screenshots Cmd+Shift+Ctrl+4, Preview, Copy Image)
-        if pb.canReadObject(forClasses: [NSImage.self], options: nil),
+        // 1. Direct image data (screenshots Cmd+Shift+Ctrl+4, Preview, Copy Image) — only when no plain text is on clipboard
+        if pb.string(forType: .string) == nil,
+           pb.canReadObject(forClasses: [NSImage.self], options: nil),
            let imgs = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
-           let first = imgs.first,
-           pb.string(forType: .string) == nil || pb.types?.contains(.png) == true || pb.types?.contains(.tiff) == true {
+           let first = imgs.first {
             return first
         }
         // 2. Copied image file from Finder (Cmd+C on a .png/.jpg/.heic/.webp file)
