@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             self.authListener = listener
             var openedBrowser = false
             listener.stateUpdateHandler = { [weak self] state in
-                guard let self = self else { return }
+                guard self != nil else { return }
                 switch state {
                 case .ready:
                     if !openedBrowser, let port = listener.port?.rawValue, port > 0 {
@@ -624,6 +624,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
         case "startDriveAuth":
             startDriveAuthFlow()
+
+        case "disconnectDrive":
+            clearStoredDriveToken()
 
         case "dragStart":
             if let event = NSApp.currentEvent {
