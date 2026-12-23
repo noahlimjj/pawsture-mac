@@ -133,7 +133,7 @@ final class FloatingPanel: NSPanel {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     private var panel: FloatingPanel!
     private var webView: WKWebView!
     private var statusItem: NSStatusItem!
@@ -308,6 +308,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }.resume()
     }
 
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let openPanel = NSOpenPanel()
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        NSApp.activate(ignoringOtherApps: true)
+        if openPanel.runModal() == .OK {
+            completionHandler(openPanel.urls)
+        } else {
+            completionHandler(nil)
+        }
+    }
+
     private func pickNotesFolder() {
         let openPanel = NSOpenPanel()
         openPanel.canChooseFiles = false
@@ -437,6 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = self
+        webView.uiDelegate = self
 
         panel.contentView = webView
         panel.orderFrontRegardless()
