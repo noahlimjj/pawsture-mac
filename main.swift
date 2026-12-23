@@ -186,7 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let pasteItem = NSMenuItem(title: "Paste", action: #selector(handlePaste), keyEquivalent: "v")
+        pasteItem.target = self
+        editMenu.addItem(pasteItem)
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         NSApp.mainMenu = mainMenu
@@ -624,6 +626,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         panel.orderFrontRegardless()
         panel.makeKey()
         webView.evaluateJavaScript("window.pawstureOpenSettings && window.pawstureOpenSettings()")
+    }
+
+    @objc private func handlePaste() {
+        let pb = NSPasteboard.general
+        // If clipboard has an image (macOS screenshot, Copy Image, or image file copied in Finder), compress & inject directly into Notepad!
+        if let img = imageFromPasteboard(pb), let dataUrl = jpegDataUrl(from: img, maxWidth: 720) {
+            let escaped = dataUrl.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            webView.evaluateJavaScript("window.pawstureInsertImageDataUrl && window.pawstureInsertImageDataUrl(\"\(escaped)\")")
+            return
+        }
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+    }
+
+    private func imageFromPasteboard(_ pb: NSPasteboard) -> NSImage? {
+        // 1. Direct image data (screenshots Cmd+Shift+Ctrl+4, Preview, Copy Image)
+        if pb.canReadObject(forClasses: [NSImage.self], options: nil),
+           let imgs = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
+           let first = imgs.first,
+           pb.string(forType: .string) == nil || pb.types?.contains(.png) == true || pb.types?.contains(.tiff) == true {
+            return first
+        }
+        // 2. Copied image file from Finder (Cmd+C on a .png/.jpg/.heic/.webp file)
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           let fileURL = urls.first {
+            let ext = fileURL.pathExtension.lowercased()
+            if ["png", "jpg", "jpeg", "webp", "gif", "heic", "tiff", "bmp"].contains(ext),
+               let img = NSImage(contentsOf: fileURL) {
+                return img
+            }
+        }
+        return nil
+    }
+
+    private func jpegDataUrl(from image: NSImage, maxWidth: CGFloat) -> String? {
+        let orig = image.size
+        guard orig.width > 0 && orig.height > 0 else { return nil }
+        let scale = orig.width > maxWidth ? (maxWidth / orig.width) : 1.0
+        let targetSize = NSSize(width: round(orig.width * scale), height: round(orig.height * scale))
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(targetSize.width),
+            pixelsHigh: Int(targetSize.height),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )
+        guard let bitmap = rep else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: targetSize).fill()
+        image.draw(in: NSRect(origin: .zero, size: targetSize), from: .zero, operation: .sourceOver, fraction: 1.0)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else { return nil }
+        return "data:image/jpeg;base64," + jpeg.base64EncodedString()
     }
 
     @objc private func quitApp() {
