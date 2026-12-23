@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import Network
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -140,17 +141,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         try? FileManager.default.removeItem(at: persistentDriveAuthURL())
     }
 
+    private var authListener: NWListener?
+
+    private func handleReceivedDriveToken(_ token: String, expMs: Double?) {
+        saveStoredDriveToken(token, expMs: expMs)
+        isPanelVisible = true
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        let escaped = token.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        webView.evaluateJavaScript("window.pawstureDriveTokenReceived && window.pawstureDriveTokenReceived(\"\(escaped)\")")
+    }
+
+    private func startDriveAuthFlow() {
+        authListener?.cancel()
+        authListener = nil
+        do {
+            let params = NWParameters.tcp
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+            let listener = try NWListener(using: params)
+            self.authListener = listener
+            var openedBrowser = false
+            listener.stateUpdateHandler = { [weak self] state in
+                guard let self = self else { return }
+                switch state {
+                case .ready:
+                    if !openedBrowser, let port = listener.port?.rawValue, port > 0 {
+                        openedBrowser = true
+                        let urlStr = "https://pawstureapp.vercel.app/drive#connect=1&app=1&cb=\(port)"
+                        DispatchQueue.main.async {
+                            if let url = URL(string: urlStr) {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                case .failed:
+                    if !openedBrowser {
+                        openedBrowser = true
+                        DispatchQueue.main.async {
+                            if let url = URL(string: "https://pawstureapp.vercel.app/drive#connect=1&app=1") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] conn in
+                conn.start(queue: .global(qos: .userInitiated))
+                conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, _, _ in
+                    guard let self = self else { conn.cancel(); return }
+                    let reqStr = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    let firstLine = reqStr.split(separator: "\r\n").first.map(String.init) ?? ""
+                    let parts = firstLine.split(separator: " ")
+                    var ok = false
+                    if parts.count >= 2 {
+                        let path = String(parts[1])
+                        if let comps = URLComponents(string: "http://127.0.0.1\(path)"),
+                           let token = comps.queryItems?.first(where: { $0.name == "token" })?.value,
+                           !token.isEmpty {
+                            let expMs = comps.queryItems?.first(where: { $0.name == "exp" })?.value.flatMap { Double($0) }
+                            ok = true
+                            DispatchQueue.main.async {
+                                self.handleReceivedDriveToken(token, expMs: expMs)
+                            }
+                        }
+                    }
+                    let html = ok
+                        ? "<!doctype html><html><head><meta charset='utf-8'><title>Pawsture Connected</title></head><body style='font-family:-apple-system,sans-serif;text-align:center;padding:48px;color:#3d3030;background:#fcf8f5;'><h2>Connected to Pawsture</h2><p>Uploading your note automatically — you can close this tab.</p><script>setTimeout(function(){window.close();},450);</script></body></html>"
+                        : "<!doctype html><html><body style='font-family:-apple-system,sans-serif;text-align:center;padding:48px;'><h2>Pawsture Auth</h2><p>Missing token — please try Connect Google Drive again.</p></body></html>"
+                    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)"
+                    conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
+                        conn.cancel()
+                        if ok {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                self.authListener?.cancel()
+                                self.authListener = nil
+                            }
+                        }
+                    })
+                }
+            }
+            listener.start(queue: .global(qos: .userInitiated))
+        } catch {
+            if let url = URL(string: "https://pawstureapp.vercel.app/drive#connect=1&app=1") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "pawsture" {
             guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
             if let token = comps.queryItems?.first(where: { $0.name == "token" })?.value, !token.isEmpty {
                 let expMs = comps.queryItems?.first(where: { $0.name == "exp" })?.value.flatMap { Double($0) }
-                saveStoredDriveToken(token, expMs: expMs)
-                isPanelVisible = true
-                panel.orderFrontRegardless()
-                panel.makeKey()
-                let escaped = token.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-                webView.evaluateJavaScript("window.pawstureDriveTokenReceived && window.pawstureDriveTokenReceived(\"\(escaped)\")")
+                handleReceivedDriveToken(token, expMs: expMs)
             }
         }
     }
@@ -536,6 +621,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             if let urlStr = body["url"] as? String, let url = URL(string: urlStr) {
                 NSWorkspace.shared.open(url)
             }
+
+        case "startDriveAuth":
+            startDriveAuthFlow()
 
         case "dragStart":
             if let event = NSApp.currentEvent {
