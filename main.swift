@@ -115,25 +115,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         return appSupport.appendingPathComponent("drive_auth.json")
     }
 
-    private func loadStoredDriveToken() -> String {
+    private func loadStoredDriveAuth() -> (token: String, refresh: String, exp: Double) {
         if let data = try? Data(contentsOf: persistentDriveAuthURL()),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let tok = json["token"] as? String, !tok.isEmpty {
-            if let exp = json["exp"] as? Double, exp > 0, Date().timeIntervalSince1970 * 1000 > exp {
-                return ""
-            }
-            return tok
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let tok = json["token"] as? String ?? ""
+            let ref = json["refresh"] as? String ?? ""
+            let exp = json["exp"] as? Double ?? 0
+            return (tok, ref, exp)
         }
-        return UserDefaults.standard.string(forKey: driveTokenKey) ?? ""
+        return (UserDefaults.standard.string(forKey: driveTokenKey) ?? "", "", 0)
     }
 
-    private func saveStoredDriveToken(_ token: String, expMs: Double?) {
+    private func loadStoredDriveToken() -> String {
+        let auth = loadStoredDriveAuth()
+        if !auth.token.isEmpty {
+            if auth.exp > 0 && Date().timeIntervalSince1970 * 1000 > auth.exp {
+                return ""
+            }
+            return auth.token
+        }
+        return ""
+    }
+
+    private func hasAnyDriveAuth() -> Bool {
+        let auth = loadStoredDriveAuth()
+        if !auth.refresh.isEmpty { return true }
+        return !loadStoredDriveToken().isEmpty
+    }
+
+    private func saveStoredDriveToken(_ token: String, expMs: Double?, refreshToken: String? = nil) {
+        let existingRefresh = loadStoredDriveAuth().refresh
+        let finalRefresh = (refreshToken?.isEmpty == false) ? refreshToken! : existingRefresh
         UserDefaults.standard.set(token, forKey: driveTokenKey)
         var obj: [String: Any] = ["token": token]
         if let e = expMs { obj["exp"] = e }
+        if !finalRefresh.isEmpty { obj["refresh"] = finalRefresh }
         if let data = try? JSONSerialization.data(withJSONObject: obj, options: []) {
             try? data.write(to: persistentDriveAuthURL(), options: .atomic)
         }
+    }
+
+    private func refreshAccessTokenIfPossible(completion: @escaping (String?) -> Void) {
+        let auth = loadStoredDriveAuth()
+        guard !auth.refresh.isEmpty,
+              let url = URL(string: "https://pawstureapp.vercel.app/api/drive-token") else {
+            completion(nil)
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": auth.refresh], options: [])
+        URLSession.shared.dataTask(with: req) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200,
+               let data = data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let newTok = json["access_token"] as? String, !newTok.isEmpty {
+                let expiresIn = (json["expires_in"] as? Double) ?? 3500
+                let expMs = (Date().timeIntervalSince1970 + max(300, expiresIn - 60)) * 1000
+                self.saveStoredDriveToken(newTok, expMs: expMs, refreshToken: auth.refresh)
+                completion(newTok)
+            } else {
+                completion(nil)
+            }
+        }.resume()
     }
 
     private func clearStoredDriveToken() {
@@ -143,8 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
     private var authListener: NWListener?
 
-    private func handleReceivedDriveToken(_ token: String, expMs: Double?) {
-        saveStoredDriveToken(token, expMs: expMs)
+    private func handleReceivedDriveToken(_ token: String, expMs: Double?, refreshToken: String? = nil) {
+        saveStoredDriveToken(token, expMs: expMs, refreshToken: refreshToken)
         isPanelVisible = true
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -201,9 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                            let token = comps.queryItems?.first(where: { $0.name == "token" })?.value,
                            !token.isEmpty {
                             let expMs = comps.queryItems?.first(where: { $0.name == "exp" })?.value.flatMap { Double($0) }
+                            let refTok = comps.queryItems?.first(where: { $0.name == "refresh" })?.value
                             ok = true
                             DispatchQueue.main.async {
-                                self.handleReceivedDriveToken(token, expMs: expMs)
+                                self.handleReceivedDriveToken(token, expMs: expMs, refreshToken: refTok)
                             }
                         }
                     }
@@ -339,7 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         var syncObj: [String: Any] = [
             "launchAtLogin": isLaunchAtLoginEnabled(),
             "notesFolderName": folderName,
-            "hasDriveToken": !loadStoredDriveToken().isEmpty
+            "hasDriveToken": hasAnyDriveAuth()
         ]
         if let data = try? Data(contentsOf: persistentNoteURL()),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
@@ -354,12 +401,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
     }
 
-    private func driveApiRequest(id: String, urlStr: String, method: String, contentType: String?, bodyStr: String?, resourceKeys: String?) {
+    private func driveApiRequest(id: String, urlStr: String, method: String, contentType: String?, bodyStr: String?, resourceKeys: String?, retried: Bool = false) {
         let token = loadStoredDriveToken()
-        guard !token.isEmpty,
-              let url = URL(string: urlStr) else {
+        if token.isEmpty {
+            if !retried && !loadStoredDriveAuth().refresh.isEmpty {
+                refreshAccessTokenIfPossible { newTok in
+                    if newTok != nil {
+                        self.driveApiRequest(id: id, urlStr: urlStr, method: method, contentType: contentType, bodyStr: bodyStr, resourceKeys: resourceKeys, retried: true)
+                    } else {
+                        DispatchQueue.main.async {
+                            self.webView.evaluateJavaScript("window.pawstureDriveResponse && window.pawstureDriveResponse(\"\(id)\", 401, \"{}\")")
+                        }
+                    }
+                }
+                return
+            }
             DispatchQueue.main.async {
                 self.webView.evaluateJavaScript("window.pawstureDriveResponse && window.pawstureDriveResponse(\"\(id)\", 401, \"{}\")")
+            }
+            return
+        }
+        guard let url = URL(string: urlStr) else {
+            DispatchQueue.main.async {
+                self.webView.evaluateJavaScript("window.pawstureDriveResponse && window.pawstureDriveResponse(\"\(id)\", 400, \"{}\")")
             }
             return
         }
@@ -377,6 +441,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
         URLSession.shared.dataTask(with: req) { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 && !retried && !self.loadStoredDriveAuth().refresh.isEmpty {
+                self.refreshAccessTokenIfPossible { newTok in
+                    if newTok != nil {
+                        self.driveApiRequest(id: id, urlStr: urlStr, method: method, contentType: contentType, bodyStr: bodyStr, resourceKeys: resourceKeys, retried: true)
+                    } else {
+                        self.clearStoredDriveToken()
+                        DispatchQueue.main.async {
+                            self.webView.evaluateJavaScript("window.pawstureDriveResponse && window.pawstureDriveResponse(\"\(id)\", 401, \"{}\")")
+                        }
+                    }
+                }
+                return
+            }
             if status == 401 {
                 self.clearStoredDriveToken()
             }
