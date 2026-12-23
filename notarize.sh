@@ -54,6 +54,6 @@ rm -f "${OUT_ZIP}"
 ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_ZIP}"
 
 # 7. Verify Gatekeeper acceptance
-spctl -a -vv "${APP_PATH}"
+/usr/sbin/spctl -a -vv "${APP_PATH}"
 
 echo "DONE! Notarized & stapled zip ready at: ${OUT_ZIP}"
