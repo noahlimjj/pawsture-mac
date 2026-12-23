@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_PATH="${SCRIPT_DIR}/Pawsture.app"
+OUT_ZIP="${1:-${SCRIPT_DIR}/Pawsture-Mac.zip}"
+PROFILE="pawsture-notary"
+
+# Find Developer ID Application identity automatically
+IDENTITY=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+if [[ -z "${IDENTITY}" ]]; then
+  echo "ERROR: No 'Developer ID Application' certificate found in Keychain."
+  exit 1
+fi
+echo "Using signing identity: ${IDENTITY}"
+
+# 1. Build Universal (arm64 + x86_64) macOS 12.0+ binary
+mkdir -p "${APP_PATH}/Contents/MacOS" "${APP_PATH}/Contents/Resources"
+swiftc -target arm64-apple-macos12.0 "${SCRIPT_DIR}/main.swift" -o /tmp/Pawsture-arm64 -framework Cocoa -framework WebKit -framework Network
+swiftc -target x86_64-apple-macos12.0 "${SCRIPT_DIR}/main.swift" -o /tmp/Pawsture-x86_64 -framework Cocoa -framework WebKit -framework Network
+lipo -create /tmp/Pawsture-arm64 /tmp/Pawsture-x86_64 -output "${APP_PATH}/Contents/MacOS/Pawsture"
+rm -f /tmp/Pawsture-arm64 /tmp/Pawsture-x86_64
+cp "${SCRIPT_DIR}/ui.html" "${APP_PATH}/Contents/Resources/ui.html"
+
+# 2. Sign with Hardened Runtime + secure timestamp
+codesign --force --deep --options runtime --timestamp --sign "${IDENTITY}" "${APP_PATH}"
+codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+# 3. Zip for notarization submission
+rm -f /tmp/Pawsture-notarize.zip
+ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" /tmp/Pawsture-notarize.zip
+
+# 4. Submit to Apple Notary Service & wait
+xcrun notarytool submit /tmp/Pawsture-notarize.zip --keychain-profile "${PROFILE}" --wait
+rm -f /tmp/Pawsture-notarize.zip
+
+# 5. Staple the notarization ticket onto Pawsture.app
+xcrun stapler staple "${APP_PATH}"
+xcrun stapler validate "${APP_PATH}"
+
+# 6. Repackage final stapled zip
+rm -f "${OUT_ZIP}"
+ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_ZIP}"
+
+# 7. Verify Gatekeeper acceptance
+spctl -a -vv "${APP_PATH}"
+
+echo "DONE! Notarized & stapled zip ready at: ${OUT_ZIP}"
