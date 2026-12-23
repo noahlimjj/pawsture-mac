@@ -38,7 +38,6 @@ final class FloatingPanel: NSPanel {
         case .leftMouseDown:
             dragStartMouse = NSEvent.mouseLocation
             dragStartFrame = frame
-            isDraggingWindow = false
             resizeMask = hitResizeMask(at: event.locationInWindow)
             if resizeMask != 0 {
                 return
@@ -74,55 +73,15 @@ final class FloatingPanel: NSPanel {
                 invalidateShadow()
                 return
             }
-            if let startMouse = dragStartMouse, let startFrame = dragStartFrame {
-                let current = NSEvent.mouseLocation
-                let dx = current.x - startMouse.x
-                let dy = current.y - startMouse.y
-                if !isDraggingWindow && hypot(dx, dy) >= 8.0 {
-                    isDraggingWindow = true
-                    NSCursor.closedHand.push()
-                }
-                if isDraggingWindow {
-                    var nextOrigin = NSPoint(x: startFrame.origin.x + dx, y: startFrame.origin.y + dy)
-                    if let screen = NSScreen.screens.first(where: { $0.frame.contains(current) }) {
-                        let maxY = screen.visibleFrame.maxY - frame.height
-                        if nextOrigin.y > maxY {
-                            nextOrigin.y = maxY
-                        }
-                    }
-                    setFrameOrigin(nextOrigin)
-                    return
-                }
-            }
             super.sendEvent(event)
 
         case .leftMouseUp:
             let wasResizing = resizeMask != 0
-            let wasDragging = isDraggingWindow
             dragStartMouse = nil
             dragStartFrame = nil
-            isDraggingWindow = false
             resizeMask = 0
             if wasResizing {
                 onDragFinished?()
-                return
-            }
-            if wasDragging {
-                NSCursor.pop()
-                onDragFinished?()
-                if let cancelUp = NSEvent.mouseEvent(
-                    with: .leftMouseUp,
-                    location: NSPoint(x: -100, y: -100),
-                    modifierFlags: event.modifierFlags,
-                    timestamp: event.timestamp,
-                    windowNumber: windowNumber,
-                    context: nil,
-                    eventNumber: event.eventNumber,
-                    clickCount: 1,
-                    pressure: 0
-                ) {
-                    super.sendEvent(cancelUp)
-                }
                 return
             }
             super.sendEvent(event)
