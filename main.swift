@@ -107,11 +107,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     private let driveTokenKey = "pawsture_drive_token"
     private let launchAgentLabel = "com.pawsture.app"
 
+    private func persistentDriveAuthURL() -> URL {
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Pawsture")
+        try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        return appSupport.appendingPathComponent("drive_auth.json")
+    }
+
+    private func loadStoredDriveToken() -> String {
+        if let data = try? Data(contentsOf: persistentDriveAuthURL()),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let tok = json["token"] as? String, !tok.isEmpty {
+            if let exp = json["exp"] as? Double, exp > 0, Date().timeIntervalSince1970 * 1000 > exp {
+                return ""
+            }
+            return tok
+        }
+        return UserDefaults.standard.string(forKey: driveTokenKey) ?? ""
+    }
+
+    private func saveStoredDriveToken(_ token: String, expMs: Double?) {
+        UserDefaults.standard.set(token, forKey: driveTokenKey)
+        var obj: [String: Any] = ["token": token]
+        if let e = expMs { obj["exp"] = e }
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: []) {
+            try? data.write(to: persistentDriveAuthURL(), options: .atomic)
+        }
+    }
+
+    private func clearStoredDriveToken() {
+        UserDefaults.standard.removeObject(forKey: driveTokenKey)
+        try? FileManager.default.removeItem(at: persistentDriveAuthURL())
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "pawsture" {
             guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
             if let token = comps.queryItems?.first(where: { $0.name == "token" })?.value, !token.isEmpty {
-                UserDefaults.standard.set(token, forKey: driveTokenKey)
+                let expMs = comps.queryItems?.first(where: { $0.name == "exp" })?.value.flatMap { Double($0) }
+                saveStoredDriveToken(token, expMs: expMs)
                 isPanelVisible = true
                 panel.orderFrontRegardless()
                 panel.makeKey()
@@ -220,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         var syncObj: [String: Any] = [
             "launchAtLogin": isLaunchAtLoginEnabled(),
             "notesFolderName": folderName,
-            "hasDriveToken": !(UserDefaults.standard.string(forKey: driveTokenKey) ?? "").isEmpty
+            "hasDriveToken": !loadStoredDriveToken().isEmpty
         ]
         if let data = try? Data(contentsOf: persistentNoteURL()),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
@@ -236,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
 
     private func driveApiRequest(id: String, urlStr: String, method: String, contentType: String?, bodyStr: String?, resourceKeys: String?) {
-        guard let token = UserDefaults.standard.string(forKey: driveTokenKey), !token.isEmpty,
+        let token = loadStoredDriveToken()
+        guard !token.isEmpty,
               let url = URL(string: urlStr) else {
             DispatchQueue.main.async {
                 self.webView.evaluateJavaScript("window.pawstureDriveResponse && window.pawstureDriveResponse(\"\(id)\", 401, \"{}\")")
@@ -258,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         URLSession.shared.dataTask(with: req) { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401 {
-                UserDefaults.standard.removeObject(forKey: self.driveTokenKey)
+                self.clearStoredDriveToken()
             }
             let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             let jsonEncoded = (try? JSONSerialization.data(withJSONObject: [text], options: []))
