@@ -56,4 +56,23 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_ZIP}"
 # 7. Verify Gatekeeper acceptance
 /usr/sbin/spctl -a -vv "${APP_PATH}"
 
-echo "DONE! Notarized & stapled zip ready at: ${OUT_ZIP}"
+# 8. Build DMG (app + Applications shortcut), sign, notarize, staple
+OUT_DMG="${OUT_ZIP%.zip}.dmg"
+STAGE="$(mktemp -d)"
+ditto "${APP_PATH}" "${STAGE}/Pawsture.app"
+ln -s /Applications "${STAGE}/Applications"
+rm -f "${OUT_DMG}"
+hdiutil create -volname "Pawsture" -srcfolder "${STAGE}" -fs HFS+ -format UDZO -ov "${OUT_DMG}"
+rm -rf "${STAGE}"
+if [[ -n "${SIGN_KC}" ]]; then
+  codesign --force --timestamp --keychain "${SIGN_KC}" --sign "${IDENTITY}" "${OUT_DMG}"
+else
+  codesign --force --timestamp --sign "${IDENTITY}" "${OUT_DMG}"
+fi
+xcrun notarytool submit "${OUT_DMG}" --keychain-profile "${PROFILE}" --wait
+xcrun stapler staple "${OUT_DMG}"
+xcrun stapler validate "${OUT_DMG}"
+/usr/sbin/spctl -a -t open --context context:primary-signature -vv "${OUT_DMG}"
+
+echo "DONE! Notarized & stapled zip: ${OUT_ZIP}"
+echo "DONE! Notarized & stapled dmg: ${OUT_DMG}"

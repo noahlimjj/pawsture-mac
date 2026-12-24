@@ -1,2 +1,7 @@
 Pawsture.app/Contents/MacOS/Pawsture
 .DS_Store
+Pawsture.app/Contents/CodeResources
+Pawsture.app/Contents/_CodeSignature/
+Pawsture.app/Contents/Resources/
+*.dmg
+*.zip
