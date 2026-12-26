@@ -5,3 +5,5 @@ Pawsture.app/Contents/_CodeSignature/
 Pawsture.app/Contents/Resources/
 *.dmg
 *.zip
+vendor/
+Pawsture.app/Contents/Frameworks/

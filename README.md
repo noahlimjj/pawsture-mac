@@ -7,9 +7,7 @@ A tiny, zero-bloat native macOS floating desk-cat posture & study companion buil
 ## Build from source
 
 ```bash
-swiftc -O main.swift -o Pawsture.app/Contents/MacOS/Pawsture -framework Cocoa -framework WebKit
-cp ui.html Pawsture.app/Contents/Resources/ui.html
-codesign --force --deep --sign - Pawsture.app
+./build.sh          # downloads Sparkle once, builds and ad-hoc signs Pawsture.app
 open Pawsture.app
 ```
 
@@ -19,3 +17,7 @@ open Pawsture.app
 ./notarize.sh /tmp/out/Pawsture-Mac.zip   # builds universal app, signs, notarizes + staples app and DMG
 ```
 Needs the Developer ID cert (devid-signing keychain) and notary profile `pawsture-notary`.
+
+To ship an update: raise `CFBundleShortVersionString` **and** `CFBundleVersion` in Info.plist and `APP_VERSION` in ui.html, pull `../pawsture-web`, run `notarize.sh`, then commit and push the website. Installed copies (1.2.1+) update themselves through [Sparkle](https://sparkle-project.org) from `appcast.xml`.
+
+The first run creates the update-signing key in the login keychain and writes its public half to Info.plist (commit that). Back the private key up: without it, installed copies can't auto-update.

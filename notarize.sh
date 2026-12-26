@@ -21,21 +21,30 @@ if [[ -z "${IDENTITY}" ]]; then
 fi
 echo "Using signing identity: ${IDENTITY}"
 
-# 1. Build Universal (arm64 + x86_64) macOS 12.0+ binary
-mkdir -p "${APP_PATH}/Contents/MacOS" "${APP_PATH}/Contents/Resources"
-swiftc -target arm64-apple-macos12.0 "${SCRIPT_DIR}/main.swift" -o /tmp/Pawsture-arm64 -framework Cocoa -framework WebKit -framework Network
-swiftc -target x86_64-apple-macos12.0 "${SCRIPT_DIR}/main.swift" -o /tmp/Pawsture-x86_64 -framework Cocoa -framework WebKit -framework Network
-lipo -create /tmp/Pawsture-arm64 /tmp/Pawsture-x86_64 -output "${APP_PATH}/Contents/MacOS/Pawsture"
-rm -f /tmp/Pawsture-arm64 /tmp/Pawsture-x86_64
-cp "${SCRIPT_DIR}/ui.html" "${APP_PATH}/Contents/Resources/ui.html"
+PLIST="${APP_PATH}/Contents/Info.plist"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${PLIST}")"
+grep -q "const APP_VERSION = '${VERSION}'" "${SCRIPT_DIR}/ui.html" || {
+  echo "ERROR: APP_VERSION in ui.html does not match Info.plist (${VERSION})"; exit 1; }
 
-# 2. Sign with Hardened Runtime + secure timestamp
-if [[ -n "${SIGN_KC}" ]]; then
-  codesign --force --deep --options runtime --timestamp --keychain "${SIGN_KC}" --sign "${IDENTITY}" "${APP_PATH}"
-else
-  codesign --force --deep --options runtime --timestamp --sign "${IDENTITY}" "${APP_PATH}"
+# 1. Update-signing key. The private key lives only in this Mac's login keychain.
+#    LOSING IT means installed copies can no longer auto-update, so keep a backup:
+#    vendor/Sparkle-*/bin/generate_keys --account pawsture -x <file>
+"${SCRIPT_DIR}/build.sh"   # ad-hoc build first: checks the code compiles and fetches Sparkle's tools
+KEYTOOL=("${SCRIPT_DIR}"/vendor/Sparkle-*/bin/generate_keys)
+PLIST_KEY="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "${PLIST}" 2>/dev/null || true)"
+if [[ -z "${PLIST_KEY}" ]]; then
+  "${KEYTOOL[0]}" --account pawsture
+  PLIST_KEY="$("${KEYTOOL[0]}" --account pawsture -p)"
+  plutil -replace SUPublicEDKey -string "${PLIST_KEY}" "${PLIST}"
+  echo "Added the public update key to Info.plist - commit that change."
+elif [[ "$("${KEYTOOL[0]}" --account pawsture -p 2>/dev/null || true)" != "${PLIST_KEY}" ]]; then
+  echo "ERROR: this Mac's keychain does not hold the update key that Info.plist expects."
+  echo "Import the backup: ${KEYTOOL[0]} --account pawsture -f <file>"
+  exit 1
 fi
-codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+# 2. Build universal macOS 12+ app, signed with Hardened Runtime + secure timestamp
+SIGN_IDENTITY="${IDENTITY}" SIGN_KEYCHAIN="${SIGN_KC}" "${SCRIPT_DIR}/build.sh"
 
 # 3. Zip for notarization submission
 rm -f /tmp/Pawsture-notarize.zip
@@ -74,5 +83,21 @@ xcrun stapler staple "${OUT_DMG}"
 xcrun stapler validate "${OUT_DMG}"
 /usr/sbin/spctl -a -t open --context context:primary-signature -vv "${OUT_DMG}"
 
+# 9. Sparkle update feed for the final zip
+OUT_APPCAST="$(dirname "${OUT_ZIP}")/appcast.xml"
+"${SCRIPT_DIR}/make-appcast.sh" "${OUT_ZIP}" \
+  "https://pawstureapp.vercel.app/downloads/Pawsture-Mac.zip" "${OUT_APPCAST}" --account pawsture
+
 echo "DONE! Notarized & stapled zip: ${OUT_ZIP}"
 echo "DONE! Notarized & stapled dmg: ${OUT_DMG}"
+echo "DONE! Update feed: ${OUT_APPCAST}"
+
+# 10. Stage everything in the website repo. Nothing is live until that repo is committed and pushed.
+WEB="${SCRIPT_DIR}/../pawsture-web"
+if [[ -f "${WEB}/version.json" ]]; then
+  cp "${OUT_ZIP}" "${WEB}/downloads/Pawsture-Mac.zip"
+  cp "${OUT_DMG}" "${WEB}/downloads/Pawsture-Mac.dmg"
+  cp "${OUT_APPCAST}" "${WEB}/appcast.xml"
+  sed -i '' -E "s/(\"version\": *\")[^\"]*/\\1${VERSION}/" "${WEB}/version.json"
+  echo "Staged ${VERSION} in ${WEB} - review, commit and push it to publish."
+fi

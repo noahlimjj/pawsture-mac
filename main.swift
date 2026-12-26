@@ -1,6 +1,7 @@
 import Cocoa
 import WebKit
 import Network
+import Sparkle
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -93,7 +94,7 @@ final class FloatingPanel: NSPanel {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, SPUUpdaterDelegate {
     private var panel: FloatingPanel!
     private var webView: WKWebView!
     private var statusItem: NSStatusItem!
@@ -102,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     private var activityToken: NSObjectProtocol?
     private var idleTimer: Timer?
     private var wasSystemIdle = false
+    private var updaterController: SPUStandardUpdaterController?
+    private var installPendingUpdate: (() -> Void)?
     private let posXKey = "pawsture_panel_x"
     private let posYKey = "pawsture_panel_y"
     private let notesDirKey = "pawsture_notes_dir"
@@ -294,11 +297,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
             reason: "Keep Pawsture timer and cat animations active"
         )
+        setupUpdater()
         setupMainMenu()
         setupMenuBar()
         setupFloatingPanel()
         loadUI()
         startIdleMonitor()
+    }
+
+    // Builds without an update key (local dev builds) keep the plain "Get" banner instead.
+    private func setupUpdater() {
+        let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
+        guard !key.isEmpty else { return }
+        updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    }
+
+    // Pawsture is rarely quit, so a downloaded update is installed while the user is away (or on quit).
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+        installPendingUpdate = immediateInstallHandler
+        return true
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        NSApp.activate(ignoringOtherApps: true)
+        updaterController?.checkForUpdates(sender)
     }
 
     private func setupMainMenu() {
@@ -355,6 +377,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             guard let self = self else { return }
             let anyEvent = CGEventType(rawValue: ~0)!
             let idleSec = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
+            // A hidden cat would reappear after relaunch, so in that case wait for quit
+            if idleSec >= 180.0, self.isPanelVisible, let install = self.installPendingUpdate {
+                self.installPendingUpdate = nil
+                install()
+                return
+            }
             if !self.wasSystemIdle && idleSec >= 180.0 {
                 self.wasSystemIdle = true
                 self.webView.evaluateJavaScript("window.pawstureSetSystemIdle && window.pawstureSetSystemIdle(true)")
@@ -386,7 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         var syncObj: [String: Any] = [
             "launchAtLogin": isLaunchAtLoginEnabled(),
             "notesFolderName": folderName,
-            "hasDriveToken": hasAnyDriveAuth()
+            "hasDriveToken": hasAnyDriveAuth(),
+            "nativeUpdater": updaterController != nil
         ]
         if let data = try? Data(contentsOf: persistentNoteURL()),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
@@ -568,6 +597,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         menu.addItem(resetPosItem)
 
         menu.addItem(.separator())
+
+        if updaterController != nil {
+            let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+            updateItem.target = self
+            menu.addItem(updateItem)
+        }
 
         let quitItem = NSMenuItem(title: "Quit Pawsture", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
