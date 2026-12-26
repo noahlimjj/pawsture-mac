@@ -11,9 +11,9 @@ SIGN_KC=""
 if [[ -f "${HOME}/Library/Keychains/devid-signing.keychain-db" && -f "${HOME}/.secrets/devid/signing-keychain.pw" ]]; then
   SIGN_KC="${HOME}/Library/Keychains/devid-signing.keychain-db"
   security unlock-keychain -p "$(cat "${HOME}/.secrets/devid/signing-keychain.pw")" "${SIGN_KC}"
-  IDENTITY=$(security find-identity -v -p codesigning "${SIGN_KC}" | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+  IDENTITY=$(security find-identity -v -p codesigning "${SIGN_KC}" | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
 else
-  IDENTITY=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+  IDENTITY=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
 fi
 if [[ -z "${IDENTITY}" ]]; then
   echo "ERROR: No 'Developer ID Application' certificate found in Keychain."
