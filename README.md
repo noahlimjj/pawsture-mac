@@ -18,6 +18,6 @@ open Pawsture.app
 ```
 Needs the Developer ID cert (devid-signing keychain) and notary profile `pawsture-notary`.
 
-To ship an update: raise `CFBundleShortVersionString` **and** `CFBundleVersion` in Info.plist and `APP_VERSION` in ui.html, pull `../pawsture-web`, run `notarize.sh`, then commit and push the website. Installed copies (1.2.1+) update themselves through [Sparkle](https://sparkle-project.org) from `appcast.xml`.
+To ship an update: raise `CFBundleShortVersionString` **and** `CFBundleVersion` in Info.plist and `APP_VERSION` in ui.html, commit and push, then run `./release.sh` on the Mac with the certificate. It builds, notarizes and publishes to the website. Installed copies (1.2.1+) update themselves through [Sparkle](https://sparkle-project.org) from `appcast.xml`.
 
 The first run creates the update-signing key in the login keychain and writes its public half to Info.plist (commit that). Back the private key up: without it, installed copies can't auto-update.
