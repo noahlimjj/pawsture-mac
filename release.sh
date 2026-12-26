@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # One-command release. Run on the Mac that has the Developer ID certificate:
-#   git clone https://github.com/noahlimjj/pawsture-mac.git ~/pawsture-release/pawsture-mac
-#   ~/pawsture-release/pawsture-mac/release.sh
+#   cd ~ && { [ -d pawsture-release/pawsture-mac ] || git clone https://github.com/noahlimjj/pawsture-mac.git pawsture-release/pawsture-mac; } && pawsture-release/pawsture-mac/release.sh
+# Safe to run again if it stops partway.
 # Builds, signs and notarizes the version in Info.plist, then publishes it. Stops at the first error.
 set -euo pipefail
 main() {
   cd "$(dirname "$0")"
   local mac web out version live keytool backup
   mac="$PWD"; web="${mac}/../pawsture-web"
-  [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "ERROR: ${mac} has uncommitted changes"; exit 1; }
+  # Files this script itself changes are allowed, so it can be re-run after a failure
+  [[ -z "$(git status --porcelain --untracked-files=no -- . ':!Pawsture.app/Contents/Info.plist')" ]] || { echo "ERROR: ${mac} has uncommitted changes"; exit 1; }
   git pull --ff-only
   if [[ -d "${web}/.git" ]]; then
-    [[ -z "$(git -C "${web}" status --porcelain --untracked-files=no)" ]] || { echo "ERROR: ${web} has uncommitted changes"; exit 1; }
+    [[ -z "$(git -C "${web}" status --porcelain --untracked-files=no -- . ':!downloads' ':!appcast.xml' ':!version.json')" ]] || { echo "ERROR: ${web} has uncommitted changes"; exit 1; }
     git -C "${web}" pull --ff-only
   else
     git clone https://github.com/noahlimjj/pawsture-web.git "${web}"
