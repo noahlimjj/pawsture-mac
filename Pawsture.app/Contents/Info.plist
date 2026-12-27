@@ -41,5 +41,7 @@
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://pawstureapp.vercel.app/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>nqZ1m8R76Ndjo2BSzXXaWe1vrp6REFDpuQghWfN5CK0=</string>
 </dict>
 </plist>
